@@ -32,8 +32,31 @@ function DataTable({ columns, rows, emptyMessage = "لا توجد بيانات �
   return <div className="hr-table-wrap"><table className="hr-table"><thead><tr>{columns.map((column) => <th key={column.key}>{column.label}</th>)}{renderActions && <th>الإجراءات</th>}</tr></thead><tbody>{rows.length ? rows.map((row) => <tr key={row.id}>{columns.map((column) => <td key={column.key}>{column.render ? column.render(row) : row[column.key] ?? "—"}</td>)}{renderActions && <td><div className="hr-row-actions">{renderActions(row)}</div></td>}</tr>) : <tr><td className="hr-empty-cell" colSpan={columns.length + (renderActions ? 1 : 0)}><span className="hr-empty-icon">▤</span><strong>{emptyMessage}</strong></td></tr>}</tbody></table></div>;
 }
 
-function SearchToolbar({ value, onChange, children }) {
-  return <div className="hr-toolbar"><div className="hr-search-wrap"><span>⌕</span><input type="search" value={value} onChange={(event) => onChange(event.target.value)} placeholder="ابحث في السجلات..." aria-label="البحث في السجلات" /></div><div className="hr-toolbar-filters">{children}</div></div>;
+function SearchToolbar({
+  value,
+  onChange,
+  children,
+  placeholder = "ابحث في السجلات...",
+}) {
+  return (
+    <div className="hr-toolbar">
+      <div className="hr-search-wrap">
+        <span>⌕</span>
+
+        <input
+          type="search"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder={placeholder}
+          aria-label={placeholder}
+        />
+      </div>
+
+      <div className="hr-toolbar-filters">
+        {children}
+      </div>
+    </div>
+  );
 }
 
 function FormModal({ title, fields, initialValue, onClose, onSave, validate }) {
@@ -56,9 +79,53 @@ function FormModal({ title, fields, initialValue, onClose, onSave, validate }) {
   }
   return <div className="hr-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="hr-modal" role="dialog" aria-modal="true" aria-labelledby="hr-modal-title"><div className="hr-modal-heading"><div><span className="hr-eyebrow">NOVA HR</span><h2 id="hr-modal-title">{title}</h2></div><button className="hr-modal-close" type="button" onClick={onClose} aria-label="إغلاق">×</button></div><form onSubmit={submit} noValidate><div className="hr-form-grid">{fields.map((field) => <div className={`hr-field ${field.fullWidth ? "hr-field-full" : ""}`} key={field.name}><label htmlFor={`hr-${field.name}`}>{field.label}{field.required ? " *" : ""}</label>{field.type === "textarea" ? <textarea id={`hr-${field.name}`} rows={field.rows || 3} value={formData[field.name] ?? ""} onChange={(event) => change(field.name, event.target.value)} placeholder={field.placeholder || "اكتب هنا..."} aria-invalid={Boolean(errors[field.name])} /> : field.type === "select" ? <select id={`hr-${field.name}`} value={formData[field.name] ?? ""} onChange={(event) => change(field.name, event.target.value)} aria-invalid={Boolean(errors[field.name])}><option value="">{field.placeholder || "اختر من القائمة"}</option>{(field.options || []).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <input id={`hr-${field.name}`} type={field.type || "text"} min={field.min} max={field.max} step={field.step} value={formData[field.name] ?? ""} onChange={(event) => change(field.name, event.target.value)} placeholder={field.placeholder || "أدخل القيمة"} aria-invalid={Boolean(errors[field.name])} />}{field.hint && <small className="hr-field-hint">{field.hint}</small>}{errors[field.name] && <small className="hr-field-error" role="alert">{errors[field.name]}</small>}</div>)}</div><div className="hr-modal-actions"><button className="hr-button hr-button-primary" type="submit">حفظ البيانات</button><button className="hr-button hr-button-secondary" type="button" onClick={onClose}>إلغاء</button></div></form></section></div>;
 }
+function ModulePage({
+  title,
+  subtitle,
+  stats,
+  rows,
+  columns,
+  renderActions,
+  emptyMessage,
+  search,
+  onSearch,
+  searchPlaceholder,
+  toolbar,
+  children,
+  eyebrow,
+}) {
+  return (
+    <section className="hr-page" dir="rtl">
+      <PageHeading
+        title={title}
+        subtitle={subtitle}
+        eyebrow={eyebrow}
+      />
 
-function ModulePage({ title, subtitle, stats, rows, columns, renderActions, emptyMessage, search, onSearch, toolbar, children, eyebrow }) {
-  return <section className="hr-page" dir="rtl"><PageHeading title={title} subtitle={subtitle} eyebrow={eyebrow} /><StatCards items={stats} /><section className="hr-panel">{(onSearch || toolbar) && <SearchToolbar value={search || ""} onChange={onSearch || (() => {})}>{toolbar}</SearchToolbar>}<DataTable columns={columns} rows={rows} renderActions={renderActions} emptyMessage={emptyMessage} /></section>{children}</section>;
+      <StatCards items={stats} />
+
+      <section className="hr-panel">
+        {(onSearch || toolbar) && (
+          <SearchToolbar
+            value={search || ""}
+            onChange={onSearch || (() => {})}
+            placeholder={searchPlaceholder}
+          >
+            {toolbar}
+          </SearchToolbar>
+        )}
+
+        <DataTable
+          columns={columns}
+          rows={rows}
+          renderActions={renderActions}
+          emptyMessage={emptyMessage}
+        />
+      </section>
+
+      {children}
+    </section>
+  );
 }
 
 const employeeOptions = (employees) => employees.map((employee) => ({ value: employee.id, label: `${employee.name} — ${employee.id}` }));
@@ -68,58 +135,430 @@ function employeeCell(employeeId, employees) {
 }
 
 // 04 — Admin Management: الحسابات والأدوار والصلاحيات.
+
 export function AdminManagementPage({ users, setUsers, currentUser }) {
   const employees = useMemo(() => getCurrentEmployees(), []);
+
+  // حالات البحث والتصفية
   const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+
+  // حالات النماذج
   const [editing, setEditing] = useState(null);
   const [showForm, setShowForm] = useState(false);
-  const rows = users.filter((user) => [user.name, user.username, user.email, user.id].some((value) => String(value || "").toLowerCase().includes(search.toLowerCase())));
+
+  // البحث والتصفية حسب اسم الموظف ونوع الحساب وحالته
+  const rows = users.filter((user) => {
+    const employeeName = getEmployeeName(user.employeeId, employees);
+
+    const matchesName = employeeName
+      .toLowerCase()
+      .includes(search.trim().toLowerCase());
+
+    const matchesRole =
+      roleFilter === "all" || user.role === roleFilter;
+
+    const matchesStatus =
+      statusFilter === "all" || user.status === statusFilter;
+
+    return matchesName && matchesRole && matchesStatus;
+  });
+
+  // إحصائيات الحسابات
   const stats = [
-    { label: "إجمالي الحسابات", value: users.length, icon: "♙", tone: "blue" },
-    { label: "حسابات نشطة", value: users.filter((user) => user.status === "active").length, icon: "✓", tone: "green" },
-    { label: "حسابات معطلة", value: users.filter((user) => user.status === "inactive").length, icon: "⊘", tone: "orange" },
-    { label: "الأدوار المستخدمة", value: new Set(users.map((user) => user.role)).size, icon: "▦", tone: "purple" },
+    {
+      label: "إجمالي الحسابات",
+      value: users.length,
+      icon: "♙",
+      tone: "blue",
+    },
+    {
+      label: "حسابات نشطة",
+      value: users.filter((user) => user.status === "active").length,
+      icon: "✓",
+      tone: "green",
+    },
+    {
+      label: "حسابات معطلة",
+      value: users.filter((user) => user.status === "inactive").length,
+      icon: "⊘",
+      tone: "orange",
+    },
+    {
+      label: "الأدوار المستخدمة",
+      value: new Set(users.map((user) => user.role)).size,
+      icon: "▦",
+      tone: "purple",
+    },
   ];
+
+  // حقول نموذج إضافة وتعديل الحساب
   const fields = [
-    { name: "employeeId", label: "الموظف المرتبط بالحساب", type: "select", required: true, options: employeeOptions(employees), fullWidth: true, hint: "اربط الحساب بموظف موجود في ملف الموظفين." },
-    { name: "username", label: "اسم المستخدم", required: true, hint: "حروف إنجليزية وأرقام ونقاط أو شرطات، دون مسافات." },
-    { name: "email", label: "البريد الإلكتروني", type: "email", required: true, hint: "مثال: employee@nova.com" },
-    { name: "role", label: "دور المستخدم", type: "select", required: true, options: Object.entries(roleLabels).map(([value, label]) => ({ value, label })) },
-    { name: "status", label: "حالة الحساب", type: "select", required: true, options: [{ value: "active", label: "نشط" }, { value: "inactive", label: "غير نشط" }] },
-    { name: "demoPassword", label: editing ? "كلمة مرور تجريبية جديدة (اختياري)" : "كلمة المرور التجريبية", type: "password", required: !editing, hint: "للتجربة الأمامية فقط؛ تخزين كلمات المرور الفعلي يجب أن يتم بأمان في Laravel." },
+    {
+      name: "employeeId",
+      label: "الموظف المرتبط بالحساب",
+      type: "select",
+      required: true,
+      options: employeeOptions(employees),
+      fullWidth: true,
+      hint: "اربط الحساب بموظف موجود في ملف الموظفين.",
+    },
+    {
+      name: "username",
+      label: "اسم المستخدم",
+      required: true,
+      hint: "حروف إنجليزية وأرقام ونقاط أو شرطات، دون مسافات.",
+    },
+    {
+      name: "email",
+      label: "البريد الإلكتروني",
+      type: "email",
+      required: true,
+      hint: "مثال: employee@nova.com",
+    },
+    {
+      name: "role",
+      label: "دور المستخدم",
+      type: "select",
+      required: true,
+      options: Object.entries(roleLabels).map(([value, label]) => ({
+        value,
+        label,
+      })),
+    },
+    {
+      name: "status",
+      label: "حالة الحساب",
+      type: "select",
+      required: true,
+      options: [
+        { value: "active", label: "نشط" },
+        { value: "inactive", label: "غير نشط" },
+      ],
+    },
+    {
+      name: "demoPassword",
+      label: editing
+        ? "كلمة مرور تجريبية جديدة (اختياري)"
+        : "كلمة المرور التجريبية",
+      type: "password",
+      required: !editing,
+      hint: "للتجربة الأمامية فقط؛ تخزين كلمات المرور الفعلي يجب أن يتم بأمان في Laravel.",
+    },
   ];
+
+  // حفظ حساب جديد أو تحديث حساب موجود
   function saveUser(data) {
     const employee = getEmployeeById(data.employeeId, employees);
-    const duplicate = users.some((user) => user.id !== editing?.id && (user.username.toLowerCase() === data.username.trim().toLowerCase() || user.email.toLowerCase() === data.email.trim().toLowerCase()));
-    if (duplicate) { alert("اسم المستخدم أو البريد الإلكتروني مستخدم بالفعل."); return; }
-    if (editing?.id === currentUser.id && (data.role !== editing.role || data.status !== "active")) {
+
+    const duplicate = users.some(
+      (user) =>
+        user.id !== editing?.id &&
+        (
+          user.username.toLowerCase() ===
+            data.username.trim().toLowerCase() ||
+          user.email.toLowerCase() ===
+            data.email.trim().toLowerCase()
+        )
+    );
+
+    if (duplicate) {
+      alert("اسم المستخدم أو البريد الإلكتروني مستخدم بالفعل.");
+      return;
+    }
+
+    if (
+      editing?.id === currentUser.id &&
+      (data.role !== editing.role || data.status !== "active")
+    ) {
       alert("لا يمكن تغيير دور الحساب الحالي أو تعطيله من الجلسة نفسها.");
       return;
     }
-    const saved = { ...editing, ...data, id: editing?.id || createRecordId("USR"), name: employee?.name || "", username: data.username.trim(), email: data.email.trim().toLowerCase(), demoPassword: data.demoPassword || editing?.demoPassword || "", createdAt: editing?.createdAt || getToday() };
-    setUsers((previous) => editing ? previous.map((user) => user.id === editing.id ? saved : user) : [saved, ...previous]);
-    setShowForm(false); setEditing(null);
+
+    const saved = {
+      ...editing,
+      ...data,
+      id: editing?.id || createRecordId("USR"),
+      name: employee?.name || "",
+      username: data.username.trim(),
+      email: data.email.trim().toLowerCase(),
+      demoPassword:
+        data.demoPassword ||
+        editing?.demoPassword ||
+        "",
+      createdAt: editing?.createdAt || getToday(),
+    };
+
+    setUsers((previous) =>
+      editing
+        ? previous.map((user) =>
+            user.id === editing.id ? saved : user
+          )
+        : [saved, ...previous]
+    );
+
+    setShowForm(false);
+    setEditing(null);
   }
+
+  // تفعيل أو تعطيل الحساب
   function toggleStatus(user) {
-    if (user.id === currentUser.id) { alert("لا يمكن تعطيل الحساب المستخدم حاليًا."); return; }
-    setUsers((previous) => previous.map((item) => item.id === user.id ? { ...item, status: item.status === "active" ? "inactive" : "active" } : item));
+    if (user.id === currentUser.id) {
+      alert("لا يمكن تعطيل الحساب المستخدم حاليًا.");
+      return;
+    }
+
+    setUsers((previous) =>
+      previous.map((item) =>
+        item.id === user.id
+          ? {
+              ...item,
+              status:
+                item.status === "active"
+                  ? "inactive"
+                  : "active",
+            }
+          : item
+      )
+    );
   }
+
+  // حذف حساب
   function deleteUser(user) {
-    if (user.id === currentUser.id) { alert("لا يمكن حذف الحساب المستخدم حاليًا."); return; }
-    if (window.confirm(`هل تريد حذف حساب ${user.name}؟`)) setUsers((previous) => previous.filter((item) => item.id !== user.id));
+    if (user.id === currentUser.id) {
+      alert("لا يمكن حذف الحساب المستخدم حاليًا.");
+      return;
+    }
+
+    if (window.confirm(`هل تريد حذف حساب ${user.name}؟`)) {
+      setUsers((previous) =>
+        previous.filter((item) => item.id !== user.id)
+      );
+    }
   }
-  return <>
-    <ModulePage title="إدارة المستخدمين والمسؤولين" subtitle="إنشاء حسابات النظام وربطها بالموظفين وتحديد الأدوار وحالة الوصول." stats={stats} rows={rows} search={search} onSearch={setSearch} toolbar={<button className="hr-button hr-button-primary" type="button" onClick={() => { setEditing(null); setShowForm(true); }}>＋ إضافة حساب</button>} columns={[
-      { key: "name", label: "المستخدم", render: (row) => employeeCell(row.employeeId, employees) },
-      { key: "username", label: "اسم المستخدم" }, { key: "email", label: "البريد الإلكتروني" },
-      { key: "role", label: "الدور", render: (row) => roleLabels[row.role] || row.role },
-      { key: "status", label: "الحالة", render: (row) => <StatusBadge status={row.status} label={row.status === "active" ? "نشط" : "غير نشط"} /> },
-      { key: "createdAt", label: "تاريخ الإنشاء", render: (row) => formatDate(row.createdAt) },
-    ]} renderActions={(row) => <><ActionButton onClick={() => { setEditing(row); setShowForm(true); }}>تعديل</ActionButton><ActionButton tone={row.status === "active" ? "warning" : "success"} onClick={() => toggleStatus(row)}>{row.status === "active" ? "تعطيل" : "تفعيل"}</ActionButton><ActionButton tone="danger" onClick={() => deleteUser(row)}>حذف</ActionButton></>} emptyMessage="لا توجد حسابات مطابقة للبحث.">
-      <section className="hr-panel"><div className="hr-section-heading"><div><h2>مصفوفة الأدوار والصلاحيات</h2><p>الأدوار المقترحة وفق متطلبات المشروع.</p></div></div><div className="hr-role-grid">{[["admin", "إدارة حسابات المستخدمين والصلاحيات وإعدادات النظام."], ["hr", "إدارة الموظفين والعقود والأقسام والحضور والرواتب والإجازات."], ["manager", "مراجعة إجازات فريقه وتقييم أدائه ومتابعة حضوره."], ["employee", "عرض ملفه وطلب الإجازة ومراجعة حضوره وقسيمة راتبه."]].map(([role, description]) => <article key={role}><strong>{roleLabels[role]}</strong><p>{description}</p></article>)}</div><div className="hr-alert hr-alert-info">هذه صلاحيات واجهة تجريبية؛ يجب تطبيقها والتحقق منها في Laravel API، لا الاكتفاء بإخفاء الأزرار.</div></section>
-    </ModulePage>
-    {showForm && <FormModal title={editing ? "تعديل حساب المستخدم" : "إنشاء حساب مستخدم"} fields={fields} initialValue={editing || { employeeId: "", username: "", email: "", role: "employee", status: "active", demoPassword: "" }} onClose={() => { setShowForm(false); setEditing(null); }} onSave={saveUser} validate={(data) => ({ username: !/^[a-zA-Z][a-zA-Z0-9._-]{2,29}$/.test(data.username || "") ? "اسم المستخدم يجب أن يبدأ بحرف إنجليزي ويحتوي على 3 إلى 30 رمزًا." : "", email: !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(data.email || "") ? "أدخل بريدًا إلكترونيًا صحيحًا." : "", demoPassword: data.demoPassword && data.demoPassword.length < 8 ? "كلمة المرور التجريبية يجب ألا تقل عن 8 رموز." : "" })} />}
-  </>;
+
+  return (
+    <>
+      <ModulePage
+        title="إدارة المستخدمين والمسؤولين"
+        subtitle="إنشاء حسابات النظام وربطها بالموظفين وتحديد الأدوار وحالة الوصول."
+        stats={stats}
+        rows={rows}
+        search={search}
+        onSearch={setSearch}
+        searchPlaceholder="ابحث باسم الموظف..."
+
+        // أدوات البحث والتصفية
+        toolbar={
+          <>
+            {/* تصفية حسب نوع الحساب */}
+            <select
+              className="hr-filter-select"
+              value={roleFilter}
+              onChange={(event) => setRoleFilter(event.target.value)}
+              aria-label="تصفية حسب نوع الحساب"
+            >
+              <option value="all">جميع أنواع الحسابات</option>
+
+              {Object.entries(roleLabels).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+
+            {/* تصفية حسب حالة الحساب */}
+            <select
+              className="hr-filter-select"
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+              aria-label="تصفية حسب حالة الحساب"
+            >
+              <option value="all">جميع الحالات</option>
+              <option value="active">نشط</option>
+              <option value="inactive">غير نشط</option>
+            </select>
+
+            {/* إضافة حساب جديد */}
+            <button
+              className="hr-button hr-button-primary"
+              type="button"
+              onClick={() => {
+                setEditing(null);
+                setShowForm(true);
+              }}
+            >
+              ＋ إضافة حساب
+            </button>
+          </>
+        }
+
+        // أعمدة جدول الحسابات
+        columns={[
+          {
+            key: "name",
+            label: "المستخدم",
+            render: (row) =>
+              employeeCell(row.employeeId, employees),
+          },
+          {
+            key: "username",
+            label: "اسم المستخدم",
+          },
+          {
+            key: "email",
+            label: "البريد الإلكتروني",
+          },
+          {
+            key: "role",
+            label: "الدور",
+            render: (row) =>
+              roleLabels[row.role] || row.role,
+          },
+          {
+            key: "status",
+            label: "الحالة",
+            render: (row) => (
+              <StatusBadge
+                status={row.status}
+                label={
+                  row.status === "active"
+                    ? "نشط"
+                    : "غير نشط"
+                }
+              />
+            ),
+          },
+          {
+            key: "createdAt",
+            label: "تاريخ الإنشاء",
+            render: (row) => formatDate(row.createdAt),
+          },
+        ]}
+
+        // الإجراءات المتاحة لكل حساب
+        renderActions={(row) => (
+          <>
+            <ActionButton
+              onClick={() => {
+                setEditing(row);
+                setShowForm(true);
+              }}
+            >
+              تعديل
+            </ActionButton>
+
+            <ActionButton
+              tone={
+                row.status === "active"
+                  ? "warning"
+                  : "success"
+              }
+              onClick={() => toggleStatus(row)}
+            >
+              {row.status === "active" ? "تعطيل" : "تفعيل"}
+            </ActionButton>
+
+            <ActionButton
+              tone="danger"
+              onClick={() => deleteUser(row)}
+            >
+              حذف
+            </ActionButton>
+          </>
+        )}
+        emptyMessage="لا توجد حسابات تطابق معايير البحث والتصفية."
+      >
+        {/* مصفوفة الأدوار والصلاحيات */}
+        <section className="hr-panel">
+          <div className="hr-section-heading">
+            <div>
+              <h2>مصفوفة الأدوار والصلاحيات</h2>
+              <p>الأدوار المقترحة وفق متطلبات المشروع.</p>
+            </div>
+          </div>
+
+          <div className="hr-role-grid">
+            {[
+              [
+                "admin",
+                "إدارة حسابات المستخدمين والصلاحيات وإعدادات النظام.",
+              ],
+              [
+                "hr",
+                "إدارة الموظفين والعقود والأقسام والحضور والرواتب والإجازات.",
+              ],
+              [
+                "manager",
+                "مراجعة إجازات فريقه وتقييم أدائه ومتابعة حضوره.",
+              ],
+              [
+                "employee",
+                "عرض ملفه وطلب الإجازة ومراجعة حضوره وقسيمة راتبه.",
+              ],
+            ].map(([role, description]) => (
+              <article key={role}>
+                <strong>{roleLabels[role]}</strong>
+                <p>{description}</p>
+              </article>
+            ))}
+          </div>
+
+          <div className="hr-alert hr-alert-info">
+            هذه صلاحيات واجهة تجريبية؛ يجب تطبيقها والتحقق منها
+            في Laravel API، لا الاكتفاء بإخفاء الأزرار.
+          </div>
+        </section>
+      </ModulePage>
+
+      {/* نافذة إضافة وتعديل الحساب */}
+      {showForm && (
+        <FormModal
+          title={
+            editing
+              ? "تعديل حساب المستخدم"
+              : "إنشاء حساب مستخدم"
+          }
+          fields={fields}
+          initialValue={
+            editing || {
+              employeeId: "",
+              username: "",
+              email: "",
+              role: "employee",
+              status: "active",
+              demoPassword: "",
+            }
+          }
+          onClose={() => {
+            setShowForm(false);
+            setEditing(null);
+          }}
+          onSave={saveUser}
+          validate={(data) => ({
+            username: !/^[a-zA-Z][a-zA-Z0-9._-]{2,29}$/.test(
+              data.username || ""
+            )
+              ? "اسم المستخدم يجب أن يبدأ بحرف إنجليزي ويحتوي على 3 إلى 30 رمزًا."
+              : "",
+
+            email: !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(
+              data.email || ""
+            )
+              ? "أدخل بريدًا إلكترونيًا صحيحًا."
+              : "",
+
+            demoPassword:
+              data.demoPassword &&
+              data.demoPassword.length < 8
+                ? "كلمة المرور التجريبية يجب ألا تقل عن 8 رموز."
+                : "",
+          })}
+        />
+      )}
+    </>
+  );
 }
 
 // 05 — Leave Management: الطلبات والأرصدة ومسار الموافقات.
